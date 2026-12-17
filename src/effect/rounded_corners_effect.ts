@@ -2,12 +2,12 @@
 
 import type {Bounds, RoundedCornerSettings} from '../utils/types.js';
 
+import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
 
 import {readShader} from '../utils/file.js';
 import {getPref} from '../utils/settings.js';
-import {ShaderEffect} from './shader_effect.js';
 
 const [declarations, code] = await readShader(
     import.meta.url,
@@ -27,20 +27,22 @@ type UniformName =
 // A WeakMap is safe even if pipeline construction happens during super().
 // Store copies: borderColor comes from mutable settings objects.
 const uploadedUniforms = new WeakMap<
-    InstanceType<typeof ShaderEffect>,
+    Clutter.ShaderEffect,
     Map<UniformName, number[]>
 >();
 
 export const RoundedCornersEffect = GObject.registerClass(
     {},
-    class Effect extends ShaderEffect {
+    class Effect extends Clutter.ShaderEffect {
         vfunc_get_static_snippet() {
             uploadedUniforms.delete(this);
-            return Cogl.Snippet.new(
+            const snippet = Cogl.Snippet.new(
                 Cogl.SnippetHook.FRAGMENT,
                 declarations,
-                code,
+                '',
             );
+            snippet.set_post(code);
+            return snippet;
         }
 
         /**
@@ -81,7 +83,6 @@ export const RoundedCornersEffect = GObject.registerClass(
                 1 / Math.max(1, this.actor.get_height()),
             ];
 
-            // This is needed for squircle corners
             let exponent = smoothing * 10 + 2;
             let radius = outerRadius * 0.5 * exponent;
             const maxRadius = Math.max(

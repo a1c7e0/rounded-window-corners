@@ -10,9 +10,8 @@ Rounded corners, shadow clipping and the optional preview filter now subclass
 `Clutter.ShaderEffect`, supply a `Cogl.Snippet` through
 `vfunc_get_static_snippet`, and set uniforms by name.
 
-The published `@girs/gnome-shell` resource typings currently target Shell 50.
-`src/effect/shader_effect.ts` narrowly describes the native 51 uniform setter;
-it does not restore removed runtime APIs or suppress project type checking.
+The fork uses the official `@girs/gnome-shell` 51 typings
+(`Clutter.ShaderEffect` and `@girs/cogl-51`) directly for type checking.
 
 ## Validation
 

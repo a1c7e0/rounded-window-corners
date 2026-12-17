@@ -26,11 +26,20 @@ async function effect(settings = {borderWidth: 0}) {
     }
     const context = createContext({});
     const mocks = {
+        'gi://Clutter': {default: {ShaderEffect: GLSLEffect}},
         'gi://Cogl': {
-            default: {SnippetHook: {FRAGMENT: 0}, Snippet: {new: () => ({})}},
+            default: {
+                SnippetHook: {FRAGMENT: 0},
+                Snippet: {
+                    new: () => ({
+                        set_post() {
+                            /* No GPU required by these numeric regression tests. */
+                        },
+                    }),
+                },
+            },
         },
         'gi://GObject': {default: {registerClass: (_metadata, klass) => klass}},
-        './shader_effect.js': {ShaderEffect: GLSLEffect},
         '../utils/file.js': {readShader: async () => ['', '']},
         '../utils/settings.js': {getPref: () => settings.borderWidth},
     };

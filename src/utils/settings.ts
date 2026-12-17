@@ -78,12 +78,9 @@ export function initPrefs(
     cacheEnabled = options.cache ?? false;
     if (cacheEnabled) {
         // Connect before the effect manager, so observers always see fresh data.
-        cacheConnection = prefs.connect(
-            'changed',
-            (_settings, key: SchemaKey) => {
-                cachedValues.delete(key);
-            },
-        );
+        cacheConnection = prefs.connect('changed', (_settings, key) => {
+            cachedValues.delete(key as SchemaKey);
+        });
     }
 }
 
@@ -147,7 +144,6 @@ export function bindPref(
     property: string,
     flags: Gio.SettingsBindFlags,
 ) {
-    // @ts-expect-error: TODO https://github.com/gjsify/ts-for-gir/issues/431
     prefs.bind(key, object, property, flags);
 }
 

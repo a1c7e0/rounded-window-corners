@@ -3,17 +3,16 @@
  * in the overview look better.
  */
 
-import type Clutter from 'gi://Clutter';
-
+import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
 
-import {ShaderEffect} from './shader_effect.js';
-
 export const LinearFilterEffect = GObject.registerClass(
     {},
-    class extends ShaderEffect {
+    class extends Clutter.ShaderEffect {
         vfunc_get_static_snippet() {
+            // This effect doesn't modify the shader itself, it only changes
+            // the texture filtering, so an empty snippet is enough.
             return Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT, '', '');
         }
 
