@@ -88,8 +88,11 @@ export const BlacklistPage = GObject.registerClass(
          * @param row - The row to delete.
          */
         #deleteWindow(row: AppRowClass) {
-            this.#blacklist.splice(this.#blacklist.indexOf(row.title), 1);
-            setPref('blacklist', this.#blacklist);
+            const index = this.#blacklist.indexOf(row.subtitle);
+            if (index !== -1) {
+                this.#blacklist.splice(index, 1);
+                setPref('blacklist', this.#blacklist);
+            }
             this._blacklistGroup.remove(row);
         }
 

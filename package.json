@@ -11,7 +11,7 @@
         "typescript": "^6.0.3"
     },
     "scripts": {
-        "test": "node --experimental-vm-modules --test tests/*.test.mjs",
+        "lint": "biome check",
         "check": "tsc --noEmit"
     },
     "contributors": [

@@ -4,12 +4,10 @@ import Adw from 'gi://Adw';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
-import {PaddingsRow} from './paddings_row.js';
-import './app_row.js';
-
 import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {type AppRowCallbacks, AppRowClass} from './app_row.js';
+import {PaddingsRow} from './paddings_row.js';
 
 export class CustomSettingsRowClass extends AppRowClass {
     enabledRow = new Adw.SwitchRow({

@@ -15,9 +15,10 @@ import {getActorLifetime} from '../utils/actor_lifetime.js';
 import {
     CLIP_SHADOW_EFFECT,
     ROUNDED_CORNERS_EFFECT,
+    SHADOW_PADDING,
 } from '../utils/constants.js';
 import {logDebug} from '../utils/log.js';
-import {getPref} from '../utils/settings.js';
+import {getPref, type SchemaKey} from '../utils/settings.js';
 import {hasMetaWindow, type RoundedWindowActor} from '../utils/types.js';
 import {
     computeBounds,
@@ -28,7 +29,6 @@ import {
     isChromium,
     shouldEnableEffect,
     unwrapActor,
-    updateConstraintOffsets,
     updateShadowActorStyle,
 } from './utils.js';
 
@@ -50,30 +50,6 @@ function withActorLock(
     return next;
 }
 
-export function onAddEffect(actor: RoundedWindowActor) {
-    const lifetime = getActorLifetime(actor);
-    return withActorLock(actor, async () => {
-        logDebug(`Adding effect to ${actor?.metaWindow.wmClass}`);
-        const win = actor.metaWindow;
-
-        // Skip windows that already have the effect to prevent a memory leak
-        const shouldHaveEffect = await shouldEnableEffect(
-            win,
-            () => lifetime?.active === true,
-        );
-        if (!lifetime?.active) return;
-        const effect = getRoundedCornersEffect(actor);
-        const hasEffect = effect && actor.rwcCustomData;
-
-        if (!shouldHaveEffect || hasEffect) {
-            logDebug(`Skipping ${win.wmClass}`);
-            return;
-        }
-
-        createEffect(actor);
-    });
-}
-
 /**
  * Create the effect on an actor.
  *
@@ -85,7 +61,7 @@ function createEffect(actor: RoundedWindowActor) {
         new RoundedCornersEffect(),
     );
 
-    const shadow = createShadow(actor);
+    const {shadow, bindConstraints} = createShadow(actor);
 
     // Bind properties of the window to the shadow actor.
     const propertyBindings: GObject.Binding[] = [];
@@ -106,9 +82,10 @@ function createEffect(actor: RoundedWindowActor) {
         propertyBindings.push(binding);
     }
 
-    // Store shadow, app type, visible binding, so that we can access them later
+    // Store shadow, constraints, timeout id, and bindings so we can update or clean them later.
     actor.rwcCustomData = {
         shadow,
+        bindConstraints,
         unminimizedTimeoutId: 0,
         propertyBindings,
     };
@@ -129,9 +106,7 @@ export function onRemoveEffect(actor: RoundedWindowActor) {
     // Remove shadow actor
     const shadow = actor.rwcCustomData?.shadow;
     if (shadow) {
-        shadow.get_constraints().forEach(constraint => {
-            shadow.remove_constraint(constraint);
-        });
+        shadow.clear_constraints();
         global.windowGroup.remove_child(shadow);
         shadow.clear_effects();
         shadow.destroy();
@@ -238,14 +213,13 @@ export const onSettingsChanged = refreshAllRoundedCorners;
 function createShadow(actor: RoundedWindowActor) {
     const shadow = new St.Bin({
         name: 'Shadow Actor',
+        style: `padding: ${SHADOW_PADDING}px;`,
         child: new St.Bin({
             xExpand: true,
             yExpand: true,
         }),
     });
     (shadow.firstChild as St.Bin).add_style_class_name('shadow');
-
-    refreshShadow(actor);
 
     // We have to clip the shadow because of this issue:
     // https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/4474
@@ -255,6 +229,7 @@ function createShadow(actor: RoundedWindowActor) {
     global.windowGroup.insert_child_below(shadow, actor);
 
     // Bind position and size between window and shadow
+    const bindConstraints: Clutter.BindConstraint[] = [];
     for (let i = 0; i < 4; i++) {
         const constraint = new Clutter.BindConstraint({
             source: actor,
@@ -262,9 +237,10 @@ function createShadow(actor: RoundedWindowActor) {
             offset: 0,
         });
         shadow.add_constraint(constraint);
+        bindConstraints.push(constraint);
     }
 
-    return shadow;
+    return {shadow, bindConstraints};
 }
 
 /**
@@ -281,9 +257,16 @@ function refreshShadow(actor: RoundedWindowActor) {
         ? getPref('focused-shadow')
         : getPref('unfocused-shadow');
 
-    const {borderRadius, padding} = getRoundedCornersCfg(win);
+    const {borderRadius, smoothing, padding} = getRoundedCornersCfg(win);
 
-    updateShadowActorStyle(win, shadow, borderRadius, shadowSettings, padding);
+    updateShadowActorStyle(
+        win,
+        shadow,
+        borderRadius,
+        smoothing,
+        shadowSettings,
+        padding,
+    );
 }
 
 /**
@@ -307,9 +290,6 @@ function refreshRoundedCorners(actor: RoundedWindowActor) {
 
         const hasEffect = effect && windowInfo;
 
-        // onAddEffect already skips windows that shouldn't have rounded corners.
-        // This if statement is just for code readability to match the check for
-        // onRemoveEffect below.
         if (!hasEffect && shouldHaveEffect) {
             createEffect(actor);
 
@@ -323,7 +303,7 @@ function refreshRoundedCorners(actor: RoundedWindowActor) {
             return;
         }
 
-        // Don'd do anything when the window doesn't have the effect and shouldn't have it.
+        // Don't do anything when the window doesn't have the effect and shouldn't have it.
         if (!hasEffect) return;
 
         updateEffect(actor);
@@ -351,25 +331,39 @@ function updateEffect(actor: RoundedWindowActor) {
     const windowContentOffset = computeWindowContentsOffset(win);
     effect.updateUniforms(cfg, computeBounds(actor, windowContentOffset));
 
-    const shadow = windowInfo.shadow;
     const offsets = computeShadowActorOffset(windowContentOffset);
-    const constraints = shadow.get_constraints();
-    updateConstraintOffsets(
-        constraints.map(constraint =>
-            constraint instanceof Clutter.BindConstraint
-                ? constraint
-                : undefined,
-        ),
-        offsets,
-    );
+    windowInfo.bindConstraints.forEach((constraint, i) => {
+        const offset = offsets[i];
+        if (offset !== undefined && !Object.is(constraint.offset, offset)) {
+            constraint.offset = offset;
+        }
+    });
 
     refreshShadow(actor);
 }
 
-/** Refresh rounded corners settings for all windows. */
-function refreshAllRoundedCorners() {
+const NOOP_PREF_KEYS = new Set<SchemaKey>([
+    'debug-mode',
+    'overview-linear-filter',
+    'settings-version',
+]);
+
+const SHADOW_ONLY_PREF_KEYS = new Set<SchemaKey>([
+    'focused-shadow',
+    'unfocused-shadow',
+    'keep-shadow-for-maximized-fullscreen',
+]);
+
+/** Refresh rounded corners or shadow settings for all windows when a key changes. */
+function refreshAllRoundedCorners(key: SchemaKey) {
+    if (NOOP_PREF_KEYS.has(key)) return;
+
+    const shadowOnly = SHADOW_ONLY_PREF_KEYS.has(key);
     for (const actor of global.get_window_actors()) {
-        if (hasMetaWindow(actor)) {
+        if (!hasMetaWindow(actor)) continue;
+        if (shadowOnly) {
+            refreshShadow(actor);
+        } else {
             refreshRoundedCorners(actor);
         }
     }

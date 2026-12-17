@@ -21,16 +21,6 @@ import {readFile} from '../utils/file.js';
 import {logDebug} from '../utils/log.js';
 import {getPref} from '../utils/settings.js';
 
-type ShadowStyleSnapshot = {
-    child: St.Bin;
-    actorStyle: string;
-    childStyle: string;
-    values: number[];
-    hidden: boolean;
-};
-
-const shadowStyleSnapshots = new WeakMap<object, ShadowStyleSnapshot>();
-
 /**
  * Get the actor that rounded corners should be applied to.
  * In Wayland, the effect is applied to WindowActor, but in X11, it is applied
@@ -163,6 +153,7 @@ export function computeShadowActorOffset([
  * @param win - The window to update the style for.
  * @param actor - The shadow actor to update the style for.
  * @param borderRadius - The border radius of the shadow actor.
+ * @param smoothing - The corner smoothing factor of the window.
  * @param shadow - The shadow settings for the window.
  * @param padding - The padding of the shadow actor.
  */
@@ -170,52 +161,20 @@ export function updateShadowActorStyle(
     win: Meta.Window,
     actor: St.Bin,
     borderRadius: number,
+    smoothing: number,
     shadow: BoxShadow,
     padding: RoundedCornerSettings['padding'],
 ) {
     const {left, right, top, bottom} = padding;
 
     // Increase border_radius when smoothing is on.
-    // Read global settings once to avoid repeated GSettings deserializations.
-    let adjustedBorderRadius = borderRadius;
-    const globalCfg = getPref('global-rounded-corner-settings');
-    if (globalCfg !== null) {
-        adjustedBorderRadius *= 1.0 + globalCfg.smoothing;
-    }
+    const adjustedBorderRadius = borderRadius * (1.0 + smoothing);
     const child = actor.firstChild as St.Bin;
-    const actorStyle = `padding: ${SHADOW_PADDING}px;`;
     const hideShadowForMaximizedFullscreen =
         !getPref('keep-shadow-for-maximized-fullscreen') &&
         (win.maximizedHorizontally ||
             win.maximizedVertically ||
             win.fullscreen);
-
-    const values = [
-        adjustedBorderRadius,
-        shadow.horizontalOffset,
-        shadow.verticalOffset,
-        shadow.blurOffset,
-        shadow.spreadRadius,
-        shadow.opacity,
-        top,
-        right,
-        bottom,
-        left,
-    ];
-    const previous = shadowStyleSnapshots.get(actor);
-    const valuesAreFinite = values.every(Number.isFinite);
-    if (
-        valuesAreFinite &&
-        previous?.child === child &&
-        previous.actorStyle === actorStyle &&
-        actor.style === previous.actorStyle &&
-        child.style === previous.childStyle &&
-        previous.hidden === hideShadowForMaximizedFullscreen &&
-        previous.values.length === values.length &&
-        previous.values.every((value, i) => Object.is(value, values[i]))
-    ) {
-        return;
-    }
 
     const newChildStyle = hideShadowForMaximizedFullscreen
         ? 'opacity: 0;'
@@ -227,39 +186,10 @@ export function updateShadowActorStyle(
                        ${bottom}px
                        ${left}px;`;
 
-    if (actor.style !== actorStyle) actor.style = actorStyle;
     if (child.style !== newChildStyle) {
         child.style = newChildStyle;
         child.queue_redraw();
     }
-    if (valuesAreFinite) {
-        shadowStyleSnapshots.set(actor, {
-            child,
-            actorStyle,
-            childStyle: newChildStyle,
-            values,
-            hidden: hideShadowForMaximizedFullscreen,
-        });
-    } else {
-        shadowStyleSnapshots.delete(actor);
-    }
-}
-
-/** Update bind constraint offsets only when their numeric values changed. */
-export function updateConstraintOffsets(
-    constraints: ({offset: number} | undefined)[],
-    offsets: number[],
-) {
-    constraints.forEach((constraint, i) => {
-        const offset = offsets[i];
-        if (
-            constraint &&
-            offset !== undefined &&
-            !Object.is(constraint.offset, offset)
-        ) {
-            constraint.offset = offset;
-        }
-    });
 }
 
 /**

@@ -76,10 +76,16 @@ export const EditShadowPage = GObject.registerClass(
             // Update the desktop wallpaper in the preview when switching
             // between light and dark mode, since the wallpaper can change
             // when that happens.
-            const styleManager = new Adw.StyleManager();
-            styleManager.connect('notify::dark', manager => {
-                this.#refreshWallpaper(manager);
-            });
+            const styleManager = Adw.StyleManager.get_default();
+            const darkSignalId = styleManager.connect(
+                'notify::dark',
+                manager => {
+                    this.#refreshWallpaper(manager);
+                },
+            );
+            this.connect('destroy', () =>
+                styleManager.disconnect(darkSignalId),
+            );
 
             // Initialize the styles of preview widgets.
             this._focusedShadowPreview

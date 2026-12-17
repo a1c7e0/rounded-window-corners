@@ -1,5 +1,6 @@
 /** @file Provides types used throughout the codebase, mostly for storing settings. */
 
+import type Clutter from 'gi://Clutter';
 import type GObject from 'gi://GObject';
 import type Meta from 'gi://Meta';
 import type St from 'gi://St';
@@ -53,6 +54,7 @@ export type RoundedWindowActor = Meta.WindowActor & {
     metaWindow: Meta.Window;
     rwcCustomData?: {
         shadow: St.Bin;
+        bindConstraints: Clutter.BindConstraint[];
         unminimizedTimeoutId: number;
         propertyBindings: GObject.Binding[];
     };

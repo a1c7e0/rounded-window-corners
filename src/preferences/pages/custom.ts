@@ -37,6 +37,7 @@ export const CustomPage = GObject.registerClass(
         readonly #customWindowSettings = getPref(
             'custom-rounded-corner-settings',
         );
+        readonly #boundRows = new WeakSet<CustomSettingsRowClass>();
 
         constructor() {
             super();
@@ -58,10 +59,10 @@ export const CustomPage = GObject.registerClass(
             };
 
             const row = new CustomSettingsRow(callbacks);
+            row.set_subtitle(wmClass ?? '');
             if (wmClass) {
                 this.#bindRowSettings(row, wmClass);
             }
-            row.set_subtitle(wmClass ?? '');
             this._customGroup.add(row);
         }
 
@@ -71,10 +72,7 @@ export const CustomPage = GObject.registerClass(
          */
         #deleteWindowConfig(row: AppRowClass) {
             delete this.#customWindowSettings[row.subtitle];
-            setPref(
-                'custom-rounded-corner-settings',
-                this.#customWindowSettings,
-            );
+            this.#saveCustomSettings();
             this._customGroup.remove(row);
         }
 
@@ -117,13 +115,16 @@ export const CustomPage = GObject.registerClass(
             }
 
             this.#bindRowSettings(row, newWmClass);
+            this.#saveCustomSettings();
 
+            return true;
+        }
+
+        #saveCustomSettings() {
             setPref(
                 'custom-rounded-corner-settings',
                 this.#customWindowSettings,
             );
-
-            return true;
         }
 
         /**
@@ -136,153 +137,132 @@ export const CustomPage = GObject.registerClass(
                 return;
             }
             const r = row as CustomSettingsRowClass;
+            if (this.#boundRows.has(r)) {
+                return;
+            }
+            this.#boundRows.add(r);
 
-            r.connect('notify::subtitle', (row: CustomSettingsRowClass) => {
-                row.checkState();
+            const initialCfg = this.#customWindowSettings[wmClass];
+
+            r.connect('notify::subtitle', (target: CustomSettingsRowClass) => {
+                target.checkState();
             });
-            r.enabledRow.set_active(
-                this.#customWindowSettings[wmClass].enabled,
+            r.enabledRow.set_active(initialCfg.enabled);
+            r.enabledRow.connect(
+                'notify::active',
+                (switchRow: Adw.SwitchRow) => {
+                    r.checkState();
+                    const cfg = this.#customWindowSettings[r.subtitle];
+                    if (!cfg) return;
+                    cfg.enabled = switchRow.get_active();
+                    this.#saveCustomSettings();
+                },
             );
-            r.enabledRow.connect('notify::active', (row: Adw.SwitchRow) => {
-                r.checkState();
-                this.#customWindowSettings[wmClass].enabled = row.get_active();
-                setPref(
-                    'custom-rounded-corner-settings',
-                    this.#customWindowSettings,
-                );
-            });
 
             const color = new Gdk.RGBA();
             [color.red, color.green, color.blue, color.alpha] =
-                this.#customWindowSettings[wmClass].borderColor;
+                initialCfg.borderColor;
 
             r.borderColorButton.set_rgba(color);
             r.borderColorButton.connect(
                 'notify::rgba',
                 (_button: Gtk.ColorDialogButton) => {
-                    const color = r.borderColorButton.get_rgba();
-                    this.#customWindowSettings[wmClass].borderColor = [
-                        color.red,
-                        color.green,
-                        color.blue,
-                        color.alpha,
+                    const cfg = this.#customWindowSettings[r.subtitle];
+                    if (!cfg) return;
+                    const rgba = r.borderColorButton.get_rgba();
+                    cfg.borderColor = [
+                        rgba.red,
+                        rgba.green,
+                        rgba.blue,
+                        rgba.alpha,
                     ];
-                    setPref(
-                        'custom-rounded-corner-settings',
-                        this.#customWindowSettings,
-                    );
+                    this.#saveCustomSettings();
                 },
             );
 
-            r.cornerRadius.set_value(
-                this.#customWindowSettings[wmClass].borderRadius,
-            );
+            r.cornerRadius.set_value(initialCfg.borderRadius);
             r.cornerRadius.connect('value-changed', (adj: Gtk.Adjustment) => {
-                this.#customWindowSettings[wmClass].borderRadius =
-                    adj.get_value();
-                setPref(
-                    'custom-rounded-corner-settings',
-                    this.#customWindowSettings,
-                );
+                const cfg = this.#customWindowSettings[r.subtitle];
+                if (!cfg) return;
+                cfg.borderRadius = adj.get_value();
+                this.#saveCustomSettings();
             });
-            r.cornerSmoothing.set_value(
-                this.#customWindowSettings[wmClass].smoothing,
-            );
+            r.cornerSmoothing.set_value(initialCfg.smoothing);
             r.cornerSmoothing.connect(
                 'value-changed',
                 (adj: Gtk.Adjustment) => {
-                    this.#customWindowSettings[wmClass].smoothing =
-                        adj.get_value();
-                    setPref(
-                        'custom-rounded-corner-settings',
-                        this.#customWindowSettings,
-                    );
+                    const cfg = this.#customWindowSettings[r.subtitle];
+                    if (!cfg) return;
+                    cfg.smoothing = adj.get_value();
+                    this.#saveCustomSettings();
                 },
             );
             r.keepForMaximized.set_active(
-                this.#customWindowSettings[wmClass].keepRoundedCorners
-                    .maximized,
+                initialCfg.keepRoundedCorners.maximized,
             );
             r.keepForMaximized.connect(
                 'notify::active',
-                (row: Adw.SwitchRow) => {
-                    this.#customWindowSettings[
-                        wmClass
-                    ].keepRoundedCorners.maximized = row.get_active();
-                    setPref(
-                        'custom-rounded-corner-settings',
-                        this.#customWindowSettings,
-                    );
+                (switchRow: Adw.SwitchRow) => {
+                    const cfg = this.#customWindowSettings[r.subtitle];
+                    if (!cfg) return;
+                    cfg.keepRoundedCorners.maximized = switchRow.get_active();
+                    this.#saveCustomSettings();
                 },
             );
             r.keepForFullscreen.set_active(
-                this.#customWindowSettings[wmClass].keepRoundedCorners
-                    .fullscreen,
+                initialCfg.keepRoundedCorners.fullscreen,
             );
             r.keepForFullscreen.connect(
                 'notify::active',
-                (row: Adw.SwitchRow) => {
-                    this.#customWindowSettings[
-                        wmClass
-                    ].keepRoundedCorners.fullscreen = row.get_active();
-                    setPref(
-                        'custom-rounded-corner-settings',
-                        this.#customWindowSettings,
-                    );
+                (switchRow: Adw.SwitchRow) => {
+                    const cfg = this.#customWindowSettings[r.subtitle];
+                    if (!cfg) return;
+                    cfg.keepRoundedCorners.fullscreen = switchRow.get_active();
+                    this.#saveCustomSettings();
                 },
             );
-            r.paddings.paddingTop =
-                this.#customWindowSettings[wmClass].padding.top;
+            r.paddings.paddingTop = initialCfg.padding.top;
             r.paddings.connect(
                 'notify::padding-top',
-                (row: PaddingsRowClass) => {
-                    this.#customWindowSettings[wmClass].padding.top =
-                        row.paddingTop;
-                    setPref(
-                        'custom-rounded-corner-settings',
-                        this.#customWindowSettings,
-                    );
+                (paddingsRow: PaddingsRowClass) => {
+                    const cfg = this.#customWindowSettings[r.subtitle];
+                    if (!cfg) return;
+                    cfg.padding.top = paddingsRow.paddingTop;
+                    this.#saveCustomSettings();
                 },
             );
-            r.paddings.paddingBottom =
-                this.#customWindowSettings[wmClass].padding.bottom;
+            r.paddings.paddingBottom = initialCfg.padding.bottom;
             r.paddings.connect(
                 'notify::padding-bottom',
-                (row: PaddingsRowClass) => {
-                    this.#customWindowSettings[wmClass].padding.bottom =
-                        row.paddingBottom;
-                    setPref(
-                        'custom-rounded-corner-settings',
-                        this.#customWindowSettings,
-                    );
+                (paddingsRow: PaddingsRowClass) => {
+                    const cfg = this.#customWindowSettings[r.subtitle];
+                    if (!cfg) return;
+                    cfg.padding.bottom = paddingsRow.paddingBottom;
+                    this.#saveCustomSettings();
                 },
             );
-            r.paddings.paddingStart =
-                this.#customWindowSettings[wmClass].padding.left;
+            r.paddings.paddingStart = initialCfg.padding.left;
             r.paddings.connect(
                 'notify::padding-start',
-                (row: PaddingsRowClass) => {
-                    this.#customWindowSettings[wmClass].padding.left =
-                        row.paddingStart;
-                    setPref(
-                        'custom-rounded-corner-settings',
-                        this.#customWindowSettings,
-                    );
+                (paddingsRow: PaddingsRowClass) => {
+                    const cfg = this.#customWindowSettings[r.subtitle];
+                    if (!cfg) return;
+                    cfg.padding.left = paddingsRow.paddingStart;
+                    this.#saveCustomSettings();
                 },
             );
-            r.paddings.paddingEnd =
-                this.#customWindowSettings[wmClass].padding.right;
+            r.paddings.paddingEnd = initialCfg.padding.right;
             r.paddings.connect(
                 'notify::padding-end',
-                (row: PaddingsRowClass) => {
-                    this.#customWindowSettings[wmClass].padding.right =
-                        row.paddingEnd;
-                    setPref(
-                        'custom-rounded-corner-settings',
-                        this.#customWindowSettings,
-                    );
+                (paddingsRow: PaddingsRowClass) => {
+                    const cfg = this.#customWindowSettings[r.subtitle];
+                    if (!cfg) return;
+                    cfg.padding.right = paddingsRow.paddingEnd;
+                    this.#saveCustomSettings();
                 },
             );
+
+            r.checkState();
         }
     },
 );

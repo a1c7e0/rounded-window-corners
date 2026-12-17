@@ -3,6 +3,7 @@
  * effect. See {@link enableEffect} for more information.
  */
 
+import type Gio from 'gi://Gio';
 import type GObject from 'gi://GObject';
 import type Meta from 'gi://Meta';
 import type Shell from 'gi://Shell';
@@ -11,7 +12,7 @@ import GLib from 'gi://GLib';
 
 import {beginActorLifetime, endActorLifetime} from '../utils/actor_lifetime.js';
 import {logDebug} from '../utils/log.js';
-import {prefs} from '../utils/settings.js';
+import {prefs, type SchemaKey} from '../utils/settings.js';
 import {hasMetaWindow, type RoundedWindowActor} from '../utils/types.js';
 import * as handlers from './event_handlers.js';
 
@@ -25,7 +26,9 @@ import * as handlers from './event_handlers.js';
  */
 export function enableEffect() {
     // Update the effect when settings are changed.
-    connect(prefs, 'changed', handlers.onSettingsChanged);
+    connect(prefs, 'changed', (_settings: Gio.Settings, key: string) =>
+        handlers.onSettingsChanged(key as SchemaKey),
+    );
 
     const wm = global.windowManager;
 
@@ -131,7 +134,7 @@ function queueUpdate(actor: RoundedWindowActor, state: ActorState) {
     });
 }
 
-const connections: {object: GObject.Object; id: number}[] = [];
+const connections = new Map<GObject.Object, number[]>();
 
 /**
  * Connect a callback to an object signal and add it to the list of all
@@ -148,36 +151,43 @@ function connect<K extends GObject.Object>(
     // biome-ignore lint/suspicious/noExplicitAny: Signal callbacks can have any return args and return types.
     callback: (...args: any[]) => any,
 ) {
-    connections.push({
-        object,
-        id: object.connect(
-            signal as keyof GObject.Object.SignalSignatures,
-            callback,
-        ),
-    });
+    const id = object.connect(
+        signal as keyof GObject.Object.SignalSignatures,
+        callback,
+    );
+    const ids = connections.get(object);
+    if (ids) {
+        ids.push(id);
+    } else {
+        connections.set(object, [id]);
+    }
 }
 
 /**
  * Disconnect all connected signals from all actors or a specific object.
- * Pruning disconnected entries keeps the array from growing unboundedly as
+ * Pruning disconnected entries keeps the map from growing unboundedly as
  * windows are opened and closed over the lifetime of the session.
  *
  * @param object - If object is provided, only disconnect signals from it.
  */
 function disconnectAll(object?: GObject.Object | null) {
     if (object === null) return;
-    let i = connections.length;
-    while (i--) {
-        const connection = connections[i];
-        if (object === undefined || connection.object === object) {
-            connection.object.disconnect(connection.id);
-            // Over time as windows open and close, connections would grow
-            // indefinitely with stale entries pointing to dead window objects
-            // Release the reference to the GObject so it can be garbage
-            // collected after the window is closed, preventing a memory leak.
-            connections.splice(i, 1);
+    if (object !== undefined) {
+        const ids = connections.get(object);
+        if (!ids) return;
+        connections.delete(object);
+        for (const id of ids) {
+            object.disconnect(id);
+        }
+        return;
+    }
+
+    for (const [obj, ids] of connections) {
+        for (const id of ids) {
+            obj.disconnect(id);
         }
     }
+    connections.clear();
 }
 
 /**

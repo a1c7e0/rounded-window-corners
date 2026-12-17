@@ -12,20 +12,21 @@
 > [!NOTE]
 > This is the fork of the [original rounded-window-corners extension](https://github.com/yilozt/rounded-window-corners) by @yilozt, which is no longer maintained.
 
-## GNOME 51 fork
+## About this fork
 
-This fork is maintained by **a1c7e0**, uses the UUID
-`rounded-window-corners@a1c7e0`, and targets **GNOME Shell 51**. It ports all three custom effects from
-removed `Shell.GLSLEffect` to `Clutter.ShaderEffect`, and reduces repeated
-settings decoding, uniform uploads, shadow styling and geometry updates.
+This fork is maintained by **a1c7e0** using the UUID `rounded-window-corners@a1c7e0` and targets **GNOME Shell 51**. When migrating from the upstream extension, disable it first so the two variants do not run together:
 
-The **Improve overview preview scaling** switch under **Tweaks** controls the
-extra preview filter. It defaults to on; disable it to reduce rendering work,
-then close and reopen Overview to compare the result.
+```sh
+gnome-extensions disable rounded-window-corners@fxgn
+```
 
-See [GNOME 51 validation and installation](GNOME51.md) for tested scenarios,
-limitations and installation instructions. Upstream Extensions/AUR packages do
-not contain this fork's changes.
+Existing settings are preserved because the schema ID and path remain unchanged.
+
+Key improvements over upstream:
+- Coalesces window resize/texture/focus updates and cancels stale async callbacks on actor teardown.
+- Caches GSettings values in the Shell runtime and avoids re-uploading unchanged shader uniforms or shadow styles.
+- Adds an optional **Improve overview preview scaling** switch under **Tweaks** (disable to reduce rendering work; applies when Overview is reopened).
+- Fixes window bounds calculation, preference deletion/renaming issues, and StyleManager signal cleanup.
 
 ## Installation
 
